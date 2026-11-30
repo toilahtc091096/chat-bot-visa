@@ -144,12 +144,23 @@ Sau đó vào web, tab **Zalo & hệ thống** sẽ thấy số tin tăng. Bấm
 
 ## Cập nhật phiên bản mới
 
+Dùng script `scripts\deploy.ps1` (chạy trong thư mục code):
+
 ```powershell
 cd C:\chat-bot-visa
-git pull
-.venv\Scripts\pip install -r requirements.txt
-C:\nssm\nssm.exe restart SoLoi
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1           # git pull + cài thư viện nếu đổi + restart
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -NoPull   # chỉ restart
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Logs     # xem log trực tiếp, Ctrl+C để thoát
 ```
+
+Script làm:
+
+- `git pull --ff-only`. Nếu trên VPS có file bị sửa tay thì script dừng, không ghi đè.
+- Cài lại thư viện khi `requirements.txt` đổi.
+- Restart: có service `SoLoi` (NSSM) thì restart service. Không có thì tắt tiến trình đang giữ cổng `PORT` trong `.env` (chỉ khi đó là `run.py`) rồi chạy nền. Đóng cửa sổ PowerShell web vẫn chạy, nhưng **khởi động lại VPS thì phải chạy lại script**. Muốn tự chạy cùng Windows thì cài service ở mục 6.
+- Đợi web trả lời, in đường dẫn file log `logs\so-loi.log` và 20 dòng cuối.
+
+Lần đầu trên VPS, script chưa có sẵn nên chạy `git pull` tay một lần trước.
 
 ## Cho cả nhóm truy cập từ bên ngoài
 
@@ -162,6 +173,36 @@ Mặc định (`HOST=127.0.0.1`) chỉ mở được ngay trên VPS. Có 2 cách
 | Cần | Một tên miền (hoặc tên miền miễn phí DuckDNS) | Không cần gì |
 
 Web đăng nhập kiểu HTTP Basic: trình duyệt gửi kèm tài khoản/mật khẩu **trong mọi request**, nên dùng lâu dài thì nên làm cách A.
+
+### VPS đã có Caddy cho dự án khác
+
+Không cài Caddy mới, chỉ thêm một khối vào `Caddyfile` đang dùng. Sổ lỗi cần **một tên miền riêng** (frontend gọi `/api/...` từ gốc tên miền, nên không đặt dưới đường dẫn con như `ten-mien-cu/soloi` được).
+
+1. Vào https://www.duckdns.org , thêm subdomain mới (ví dụ `soloi-visa`), ô `current ip` điền **cùng IP VPS** với tên miền đang có, bấm **update ip**.
+2. Tìm `Caddyfile` đang dùng:
+
+   ```powershell
+   Get-CimInstance Win32_Process -Filter "Name='caddy.exe'" | Select-Object CommandLine
+   ```
+
+   Đường dẫn nằm sau `--config`. Không có `--config` thì là file `Caddyfile` trong thư mục chạy Caddy.
+3. Sao lưu rồi thêm vào **cuối** file (đổi tên miền và cổng theo `PORT` trong `.env`), không sửa khối của dự án kia:
+
+   ```
+   soloi-visa.duckdns.org {
+       encode gzip
+       reverse_proxy 127.0.0.1:3000
+   }
+   ```
+
+4. Kiểm tra và nạp lại cấu hình, không làm gián đoạn site đang chạy:
+
+   ```powershell
+   caddy validate --config <duong-dan>\Caddyfile
+   caddy reload --config <duong-dan>\Caddyfile
+   ```
+
+   (`caddy` không có trong PATH thì gọi bằng đường dẫn đầy đủ tới `caddy.exe` lấy ở bước 2.) Cổng 80/443 đã mở cho dự án kia nên không cần mở thêm. Caddy tự xin chứng chỉ cho tên miền mới.
 
 ### Cách A: tên miền + HTTPS bằng Caddy
 
